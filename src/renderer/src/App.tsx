@@ -21,7 +21,7 @@ function App(): React.JSX.Element {
 
   return (
     <main className="app">
-      <h1>Data Recovery</h1>
+      <h1>QuiteRecover</h1>
       <p className="subtitle">
         Running on {PLATFORM_NAMES[window.api.platform] ?? window.api.platform}
       </p>

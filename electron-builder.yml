@@ -1,5 +1,5 @@
-appId: com.datarecovery.desktop
-productName: Data Recovery
+appId: com.quiterecover.desktop
+productName: QuiteRecover
 directories:
   buildResources: build
   output: dist
@@ -15,14 +15,14 @@ asarUnpack:
 
 # ---------- Windows ----------
 win:
-  executableName: data-recovery
+  executableName: QuiteRecover
   target:
     - target: nsis
       arch:
         - x64
         - arm64
 nsis:
-  artifactName: ${name}-${version}-${arch}-setup.${ext}
+  artifactName: ${productName}-${version}-${arch}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
@@ -41,6 +41,6 @@ mac:
   # Set to true once you have an Apple Developer ID (needed for public release)
   notarize: false
 dmg:
-  artifactName: ${name}-${version}-${arch}.${ext}
+  artifactName: ${productName}-${version}-${arch}.${ext}
 
 npmRebuild: false

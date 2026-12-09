@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Data recovery desktop app for macOS and Windows",
   "main": "./out/main/index.js",
-  "author": "Data Recovery",
+  "author": "QuiteRecover",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",

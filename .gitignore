@@ -1,6 +1,21 @@
+# Dependencies
 node_modules
+
+# Build output
 dist
 out
-.DS_Store
-.eslintcache
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Logs / caches
 *.log*
+.eslintcache
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.idea/

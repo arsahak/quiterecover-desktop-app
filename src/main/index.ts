@@ -21,7 +21,7 @@ function createWindow(): void {
     height: 720,
     minWidth: 900,
     minHeight: 600,
-    title: 'Data Recovery',
+    title: 'QuiteRecover',
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
@@ -54,7 +54,7 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.datarecovery.desktop')
+  electronApp.setAppUserModelId('com.quiterecover.desktop')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
