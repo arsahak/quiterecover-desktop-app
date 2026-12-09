@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -17,11 +17,16 @@ async function checkBackendHealth(): Promise<{ ok: boolean; data?: unknown; erro
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 1100,
-    height: 720,
-    minWidth: 900,
-    minHeight: 600,
+    width: 1240,
+    height: 780,
+    minWidth: 1080,
+    minHeight: 660,
     title: 'QuiteRecover',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0e11' : '#f5f6f8',
+    // macOS: hide the title bar and float the window buttons over the sidebar
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } }
+      : {}),
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
@@ -65,6 +70,13 @@ app.whenReady().then(() => {
 
   // Renderer asks main process to check the backend (no CORS issues this way)
   ipcMain.handle('backend:health', checkBackendHealth)
+
+  // Light / dark / system theme for native parts of the window (title bar, menus, scrollbars)
+  ipcMain.on('theme:set', (_event, theme: unknown) => {
+    if (theme === 'system' || theme === 'light' || theme === 'dark') {
+      nativeTheme.themeSource = theme
+    }
+  })
 
   createWindow()
 

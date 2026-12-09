@@ -6,7 +6,8 @@ export type BackendHealth = { ok: boolean; data?: unknown; error?: string }
 // Safe API exposed to the React UI as `window.api`
 const api = {
   platform: process.platform,
-  backendHealth: (): Promise<BackendHealth> => ipcRenderer.invoke('backend:health')
+  backendHealth: (): Promise<BackendHealth> => ipcRenderer.invoke('backend:health'),
+  setTheme: (theme: 'system' | 'light' | 'dark'): void => ipcRenderer.send('theme:set', theme)
 }
 
 export type Api = typeof api
