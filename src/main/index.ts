@@ -1,9 +1,12 @@
-import { app, shell, BrowserWindow, ipcMain, nativeTheme } from 'electron'
-import { join } from 'path'
+import { app, shell, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
+import { isAbsolute, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { engineBytes, engineRequest, startEngine, stopEngine } from './engine'
 
-const BACKEND_URL = process.env['BACKEND_URL'] ?? 'http://127.0.0.1:8000'
+// From .env (MAIN_VITE_BACKEND_URL); a BACKEND_URL env var at run time overrides it.
+const BACKEND_URL =
+  process.env['BACKEND_URL'] ?? import.meta.env.MAIN_VITE_BACKEND_URL ?? 'http://127.0.0.1:8000'
 
 async function checkBackendHealth(): Promise<{ ok: boolean; data?: unknown; error?: string }> {
   try {
@@ -71,6 +74,40 @@ app.whenReady().then(() => {
   // Renderer asks main process to check the backend (no CORS issues this way)
   ipcMain.handle('backend:health', checkBackendHealth)
 
+  // Local recovery engine (scans and recovery happen on this computer)
+  startEngine()
+  ipcMain.handle('engine:request', (_e, method, path, body) => engineRequest(method, path, body))
+  ipcMain.handle('engine:bytes', (_e, path) => engineBytes(path))
+
+  ipcMain.handle('dialog:chooseFolder', async (event, title: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.OpenDialogOptions = {
+      title: typeof title === 'string' ? title : 'Choose a folder',
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  ipcMain.handle('shell:openFolder', async (_e, path: unknown) => {
+    if (typeof path !== 'string' || !isAbsolute(path)) return 'Invalid folder'
+    return shell.openPath(path)
+  })
+  ipcMain.handle('shell:openFullDiskAccess', () => {
+    if (process.platform === 'darwin') {
+      return shell.openExternal(
+        'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'
+      )
+    }
+    return undefined
+  })
+  ipcMain.handle('app:paths', () => ({
+    desktop: app.getPath('desktop'),
+    home: app.getPath('home'),
+    separator: process.platform === 'win32' ? '\\' : '/'
+  }))
+
   // Light / dark / system theme for native parts of the window (title bar, menus, scrollbars)
   ipcMain.on('theme:set', (_event, theme: unknown) => {
     if (theme === 'system' || theme === 'light' || theme === 'dark') {
@@ -90,6 +127,8 @@ app.whenReady().then(() => {
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
+app.on('will-quit', stopEngine)
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()

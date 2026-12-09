@@ -20,3 +20,7 @@ out
 .DS_Store
 Thumbs.db
 .idea/
+
+# Rust recovery engine build output
+engine/target
+engine/dist

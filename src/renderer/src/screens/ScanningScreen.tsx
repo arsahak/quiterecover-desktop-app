@@ -1,59 +1,83 @@
-import { useEffect, useState } from 'react'
-import { CheckCircle2, Pause, Play, Square } from 'lucide-react'
-import type { Drive, ScanMode } from '../types'
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2, KeyRound, Pause, Play, Square, XCircle } from 'lucide-react'
+import type { Drive, ScanPhase, ScanStatus } from '../types'
 import { CATEGORIES, CATEGORY_ORDER } from '../lib/categories'
 import { formatBytes, formatDuration, formatNumber } from '../lib/format'
-import { SCAN_TOTALS } from '../mock/data'
+import { engine, errorMessage } from '../lib/engine'
+import { WarningNotice } from '../components/WarningNotice'
 
-// Demo timing: how long the fake scan takes on screen, and the time it pretends to take.
-const TICK_MS = 100
-const DEMO_SECONDS: Record<ScanMode, number> = { quick: 6, deep: 14 }
-const SHOWN_SECONDS: Record<ScanMode, number> = { quick: 260, deep: 1940 }
-const FOUND_SCALE: Record<ScanMode, number> = { quick: 0.18, deep: 1 }
+const isMac = window.api.platform === 'darwin'
+
+const PHASE_TEXT: Record<ScanPhase, string> = {
+  starting: 'Starting…',
+  permission: 'Waiting for permission to read the drive…',
+  trash: `Checking the ${isMac ? 'Trash' : 'Recycle Bin'}…`,
+  fileSystem: 'Looking for deleted files and folders…',
+  deepScan: 'Searching the whole drive…',
+  finished: ''
+}
 
 interface Props {
-  drive: Drive
-  mode: ScanMode
-  onStop: () => void
+  scan: ScanStatus
+  drive: Drive | null
+  onUpdate: (s: ScanStatus) => void
+  onNewScan: () => void
   onViewResults: () => void
 }
 
 export default function ScanningScreen({
+  scan,
   drive,
-  mode,
-  onStop,
+  onUpdate,
+  onNewScan,
   onViewResults
 }: Props): React.JSX.Element {
-  const totalTicks = (DEMO_SECONDS[mode] * 1000) / TICK_MS
-  const [ticks, setTicks] = useState(0)
-  const [paused, setPaused] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const paused = scan.state === 'paused'
+  const finished = !(scan.state === 'running' || paused)
+  const done = scan.state === 'done'
 
-  const progress = Math.min(ticks / totalTicks, 1)
-  const done = progress >= 1
+  const act = async (fn: (id: string) => Promise<ScanStatus>): Promise<void> => {
+    try {
+      onUpdate(await fn(scan.id))
+      setActionError(null)
+    } catch (err) {
+      setActionError(errorMessage(err))
+    }
+  }
 
-  useEffect(() => {
-    if (paused || done) return
-    const timer = setInterval(() => setTicks((t) => t + 1), TICK_MS)
-    return () => clearInterval(timer)
-  }, [paused, done])
+  const title = done
+    ? 'Scan complete'
+    : scan.state === 'cancelled'
+      ? 'Scan stopped'
+      : scan.state === 'failed'
+        ? 'Scan failed'
+        : `Scanning ${scan.label}…`
 
-  const counts = CATEGORY_ORDER.map((c) => ({
-    category: c,
-    count: Math.floor(SCAN_TOTALS[c] * FOUND_SCALE[mode] * progress)
-  }))
-  const totalFound = counts.reduce((sum, c) => sum + c.count, 0)
-  const elapsed = SHOWN_SECONDS[mode] * progress
-  const remaining = SHOWN_SECONDS[mode] - elapsed
+  const where = `${scan.driveId ? 'on' : 'in'} ${scan.label}`
+  const caption =
+    scan.bytesTotal > 0
+      ? `${formatBytes(scan.bytesScanned)} of ${formatBytes(scan.bytesTotal)} scanned` +
+        (finished || paused
+          ? ''
+          : scan.skipping
+            ? ' · skipping a part of the drive that can’t be read'
+            : scan.bytesPerSec
+              ? ` · ${formatBytes(scan.bytesPerSec)}/s`
+              : '')
+      : PHASE_TEXT[scan.phase]
 
   return (
     <div className="screen">
       <div className="screen-scroll">
         <header className="page-header">
-          <div className="eyebrow">{mode === 'quick' ? 'Quick scan' : 'Deep scan'}</div>
-          <h1>{done ? 'Scan complete' : `Scanning ${drive.name}…`}</h1>
+          <div className="eyebrow">{scan.mode === 'quick' ? 'Quick scan' : 'Deep scan'}</div>
+          <h1>{title}</h1>
           <p>
-            {done
-              ? `We found ${formatNumber(totalFound)} files on ${drive.name}. Review them and choose what to recover.`
+            {finished
+              ? scan.filesFound > 0
+                ? `We found ${formatNumber(scan.filesFound)} files ${where}. Review them and choose what to recover.`
+                : `No deleted files were found ${where}.`
               : 'You can look at files found so far while the scan keeps running.'}
           </p>
         </header>
@@ -62,43 +86,76 @@ export default function ScanningScreen({
           <div className="scan-top">
             <div className="scan-percent">
               {done ? <CheckCircle2 size={34} className="success-icon" /> : null}
-              {Math.round(progress * 100)}
+              {scan.state === 'failed' ? <XCircle size={34} className="danger-icon" /> : null}
+              {Math.round(scan.progress * 100)}
               <span>%</span>
             </div>
             <div className="scan-stats">
               <div>
-                <div className="stat-value">{formatNumber(totalFound)}</div>
+                <div className="stat-value">{formatNumber(scan.filesFound)}</div>
                 <div className="stat-label">Files found</div>
               </div>
               <div>
-                <div className="stat-value">{formatDuration(elapsed)}</div>
+                <div className="stat-value">{formatDuration(scan.elapsedSecs)}</div>
                 <div className="stat-label">Elapsed</div>
               </div>
               <div>
-                <div className="stat-value">{done ? '—' : formatDuration(remaining)}</div>
+                <div className="stat-value">
+                  {finished || scan.etaSecs === null ? '—' : formatDuration(scan.etaSecs)}
+                </div>
                 <div className="stat-label">Time left</div>
               </div>
             </div>
           </div>
 
-          <div className={`progress ${paused ? 'paused' : ''} ${done ? 'done' : ''}`}>
-            <div className="progress-fill" style={{ width: `${progress * 100}%` }} />
+          <div className={`progress ${paused ? 'paused' : ''} ${finished ? 'done' : ''}`}>
+            <div className="progress-fill" style={{ width: `${scan.progress * 100}%` }} />
           </div>
           <div className="scan-caption muted small">
             <span>
               {paused ? 'Paused · ' : ''}
-              {formatBytes(drive.totalBytes * progress)} of {formatBytes(drive.totalBytes)} scanned
+              {finished ? (scan.bytesTotal > 0 ? caption : '') : caption}
             </span>
-            <span>
-              {drive.name} · {drive.fileSystem}
-            </span>
+            {drive && (
+              <span>
+                {drive.name} · {drive.fileSystem}
+              </span>
+            )}
           </div>
         </section>
 
+        {scan.phase === 'permission' && !finished && (
+          <div className="notice notice-info">
+            <KeyRound size={16} />
+            <div>
+              <strong>Allow QuiteRecover to read the drive.</strong>{' '}
+              {isMac
+                ? 'Enter your Mac password in the window that just opened. QuiteRecover only reads the drive and never changes it.'
+                : 'Confirm the Windows prompt to continue.'}
+            </div>
+          </div>
+        )}
+
+        {scan.warnings.map((w) => (
+          <WarningNotice key={w.code} warning={w} />
+        ))}
+        {scan.error && (
+          <div className="notice notice-warning">
+            <AlertTriangle size={16} />
+            <div>{scan.error}</div>
+          </div>
+        )}
+        {actionError && (
+          <div className="notice notice-warning">
+            <AlertTriangle size={16} />
+            <div>{actionError}</div>
+          </div>
+        )}
+
         <section className="section">
-          <h2 className="section-title">{done ? 'Found' : 'Found so far'}</h2>
+          <h2 className="section-title">{finished ? 'Found' : 'Found so far'}</h2>
           <div className="category-grid">
-            {counts.map(({ category, count }) => {
+            {CATEGORY_ORDER.map((category) => {
               const { label, icon: Icon, color } = CATEGORIES[category]
               return (
                 <div key={category} className="category-card">
@@ -109,7 +166,7 @@ export default function ScanningScreen({
                     <Icon size={18} />
                   </div>
                   <div>
-                    <div className="category-count">{formatNumber(count)}</div>
+                    <div className="category-count">{formatNumber(scan.counts[category] ?? 0)}</div>
                     <div className="muted small">{label}</div>
                   </div>
                 </div>
@@ -120,28 +177,39 @@ export default function ScanningScreen({
       </div>
 
       <footer className="action-bar">
-        {done ? (
+        {finished ? (
           <>
-            <button className="btn btn-ghost" onClick={onStop}>
+            <button className="btn btn-ghost" onClick={onNewScan}>
               New scan
             </button>
-            <button className="btn btn-primary btn-lg" onClick={onViewResults}>
+            <button
+              className="btn btn-primary btn-lg"
+              disabled={scan.filesFound === 0}
+              onClick={onViewResults}
+            >
               View results
             </button>
           </>
         ) : (
           <>
             <div className="action-group">
-              <button className="btn btn-secondary" onClick={() => setPaused((p) => !p)}>
+              <button
+                className="btn btn-secondary"
+                onClick={() => act(paused ? engine.resume : engine.pause)}
+              >
                 {paused ? <Play size={16} /> : <Pause size={16} />}
                 {paused ? 'Resume' : 'Pause'}
               </button>
-              <button className="btn btn-danger-ghost" onClick={onStop}>
+              <button className="btn btn-danger-ghost" onClick={() => act(engine.cancel)}>
                 <Square size={14} />
                 Stop scan
               </button>
             </div>
-            <button className="btn btn-primary btn-lg" onClick={onViewResults}>
+            <button
+              className="btn btn-primary btn-lg"
+              disabled={scan.filesFound === 0}
+              onClick={onViewResults}
+            >
               View files found so far
             </button>
           </>

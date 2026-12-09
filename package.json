@@ -10,13 +10,16 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "start": "electron-vite preview",
-    "dev": "electron-vite dev",
+    "start": "npm run engine:build && electron-vite preview",
+    "dev": "npm run engine:build && electron-vite dev",
+    "engine:build": "cargo build --manifest-path engine/Cargo.toml",
+    "engine:test": "cargo test --manifest-path engine/Cargo.toml",
+    "engine:release": "node scripts/build-engine.mjs",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "install-electron && electron-builder install-app-deps",
-    "build:unpack": "npm run build && electron-builder --dir",
-    "build:win": "npm run build && electron-builder --win",
-    "build:mac": "npm run build && electron-builder --mac"
+    "build:unpack": "npm run engine:release && npm run build && electron-builder --dir",
+    "build:win": "npm run engine:release && npm run build && electron-builder --win",
+    "build:mac": "npm run engine:release && npm run build && electron-builder --mac"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",

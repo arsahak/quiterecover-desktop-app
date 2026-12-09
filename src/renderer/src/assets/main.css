@@ -851,6 +851,15 @@ body.platform-darwin .sidebar {
   min-width: 0;
   min-height: 0;
 }
+.results-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 4px;
+}
+.results-notices .notice {
+  margin-top: 0;
+}
 .file-rows {
   flex: 1;
   overflow: auto;
@@ -888,6 +897,26 @@ body.platform-darwin .sidebar {
 }
 .file-name svg {
   flex-shrink: 0;
+}
+.file-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.file-thumb.has-image {
+  background: var(--row-line);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
+}
+.file-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .chance {
@@ -1335,4 +1364,80 @@ body.platform-darwin .sidebar {
   border-radius: 8px;
   background: var(--accent-soft);
   color: var(--text-2);
+}
+
+/* ============ Recovery engine (real scans) ============ */
+.danger-icon {
+  color: var(--danger);
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.section-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.section-title-row .btn {
+  letter-spacing: normal;
+  text-transform: none;
+}
+.notice-actions {
+  margin-top: 10px;
+}
+.checkbox-row.compact {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.sort-select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+}
+.show-more {
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+}
+.preview-media {
+  overflow: hidden;
+  background: var(--surface);
+}
+.preview-media img,
+.preview-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.preview-audio {
+  width: 100%;
+  margin: -6px 0 14px;
+}
+.preview-text {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0 0 16px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.failed-list ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  text-align: left;
 }

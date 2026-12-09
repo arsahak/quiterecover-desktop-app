@@ -10,8 +10,17 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{engine,scripts}/**'
 asarUnpack:
   - resources/**
+
+# Rust recovery engine, built per CPU type by `npm run engine:release`.
+# Ends up next to the app as resources/engine/quiterecover-engine(.exe).
+extraResources:
+  - from: engine/dist/${os}-${arch}
+    to: engine
+    filter:
+      - quiterecover-engine*
 
 # ---------- Windows ----------
 win:
