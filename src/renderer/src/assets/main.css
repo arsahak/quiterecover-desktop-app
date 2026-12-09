@@ -1,0 +1,67 @@
+@import './base.css';
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+.app {
+  width: 100%;
+  max-width: 560px;
+  padding: 32px;
+  text-align: center;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.subtitle {
+  color: var(--ev-c-text-2);
+  margin-bottom: 32px;
+}
+
+.card {
+  background: var(--ev-c-gray-3);
+  border-radius: 12px;
+  padding: 24px;
+}
+
+.card h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.status {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
+.status.ok {
+  color: #3fb950;
+}
+
+.status.error {
+  color: #f85149;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ev-c-text-1);
+  background: var(--ev-c-gray-1);
+}
+
+button:hover {
+  background: var(--ev-c-gray-2);
+}

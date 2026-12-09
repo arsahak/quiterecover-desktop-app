@@ -1,0 +1,46 @@
+appId: com.datarecovery.desktop
+productName: Data Recovery
+directories:
+  buildResources: build
+  output: dist
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+asarUnpack:
+  - resources/**
+
+# ---------- Windows ----------
+win:
+  executableName: data-recovery
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+nsis:
+  artifactName: ${name}-${version}-${arch}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+# ---------- macOS ----------
+mac:
+  category: public.app-category.utilities
+  entitlementsInherit: build/entitlements.mac.plist
+  target:
+    - target: dmg
+      arch:
+        - arm64 # Apple Silicon (M1/M2/M3/M4)
+        - x64 # Intel Mac
+  # Set to true once you have an Apple Developer ID (needed for public release)
+  notarize: false
+dmg:
+  artifactName: ${name}-${version}-${arch}.${ext}
+
+npmRebuild: false
