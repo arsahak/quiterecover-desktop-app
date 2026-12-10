@@ -8,19 +8,24 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
+use crate::device::RawDevice;
 use crate::model::{Category, DataSource, Found};
+use crate::ranges::Ranges;
 use crate::scan::ScanJob;
 use crate::util::sanitize_component;
 
 const BUF: usize = 1024 * 1024;
 
 /// Calls `f` with the file's bytes in order, stopping after `limit` bytes.
+/// Sectors of the drive that can't be read come as zeros, so a damaged file
+/// is still recovered as far as it goes. Returns how many bytes are such zeros.
 pub fn read_chunks(
     scan: &ScanJob,
     found: &Found,
     limit: u64,
     mut f: impl FnMut(&[u8]) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<u64> {
+    let mut zeros = 0u64;
     let mut buf = vec![0u8; BUF];
     let mut left = limit.min(found.file.size);
     match &found.source {
@@ -40,14 +45,23 @@ pub fn read_chunks(
             let dev = scan
                 .device()
                 .ok_or_else(|| io::Error::other("the drive is no longer open; scan it again"))?;
+            let unreadable = scan.unreadable();
             for &(off, len) in runs {
                 let mut pos = 0u64;
                 while pos < len && left > 0 {
                     let want = ((len - pos).min(left) as usize).min(BUF);
-                    let n = dev.read_at(off + pos, &mut buf[..want])?;
+                    let (n, z) = read_damaged(&dev, &unreadable, off + pos, &mut buf[..want])
+                        .map_err(|e| {
+                            if crate::device::is_gone(&e) {
+                                io::Error::new(e.kind(), "the drive was disconnected")
+                            } else {
+                                e
+                            }
+                        })?;
                     if n == 0 {
                         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "end of drive"));
                     }
+                    zeros += z;
                     f(&buf[..n])?;
                     pos += n as u64;
                     left -= n as u64;
@@ -55,7 +69,36 @@ pub fn read_chunks(
             }
         }
     }
-    Ok(())
+    Ok(zeros)
+}
+
+/// Reads `buf` at `offset`: sectors the scan found unreadable become zeros
+/// without trying them again, and the rest is read leniently. Returns the
+/// bytes covered and how many are zeros.
+fn read_damaged(
+    dev: &RawDevice,
+    unreadable: &Ranges,
+    offset: u64,
+    buf: &mut [u8],
+) -> io::Result<(usize, u64)> {
+    let want = (buf.len() as u64).min(dev.size().saturating_sub(offset));
+    let end = offset + want;
+    let holes = unreadable.clip(offset, end);
+    if holes.is_empty() {
+        return dev.read_lenient(offset, buf);
+    }
+    let mut zeros = 0u64;
+    let mut p = offset;
+    for (s, e) in holes.into_iter().chain(std::iter::once((end, end))) {
+        if p < s {
+            let part = &mut buf[(p - offset) as usize..(s - offset) as usize];
+            zeros += dev.read_lenient(p, part)?.1;
+        }
+        buf[(s - offset) as usize..(e - offset) as usize].fill(0);
+        zeros += e - s;
+        p = p.max(e);
+    }
+    Ok((want as usize, zeros))
 }
 
 pub fn read_all(scan: &ScanJob, found: &Found, limit: u64) -> io::Result<Vec<u8>> {
@@ -148,6 +191,15 @@ pub struct FailedFile {
     pub error: String,
 }
 
+/// A file recovered with parts the drive could not read, left as zeros.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DamagedFile {
+    pub file_id: String,
+    pub name: String,
+    pub missing_bytes: u64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryStatus {
@@ -160,6 +212,7 @@ pub struct RecoveryStatus {
     pub bytes_total: u64,
     pub bytes_done: u64,
     pub failed: Vec<FailedFile>,
+    pub damaged: Vec<DamagedFile>,
     pub error: Option<String>,
 }
 
@@ -188,6 +241,7 @@ impl RecoveryJob {
                 bytes_total: files.iter().map(|f| f.file.size).sum(),
                 bytes_done: 0,
                 failed: Vec::new(),
+                damaged: Vec::new(),
                 error: None,
             }),
             id,
@@ -241,18 +295,25 @@ impl RecoveryJob {
             });
             let mut s = self.status.lock().unwrap();
             s.files_done += 1;
-            if let Err(e) = result {
-                s.failed.push(FailedFile {
+            match result {
+                Ok(0) => {}
+                Ok(missing) => s.damaged.push(DamagedFile {
+                    file_id: f.file.id.clone(),
+                    name: f.file.name.clone(),
+                    missing_bytes: missing,
+                }),
+                Err(e) => s.failed.push(FailedFile {
                     file_id: f.file.id.clone(),
                     name: f.file.name.clone(),
                     error: e.to_string(),
-                });
+                }),
             }
         }
         Ok(())
     }
 
-    fn copy_one(&self, scan: &ScanJob, f: &Found, target: &Path) -> io::Result<()> {
+    /// Copies one file. Returns how many bytes of it were unreadable (left as zeros).
+    fn copy_one(&self, scan: &ScanJob, f: &Found, target: &Path) -> io::Result<u64> {
         // create_new: never replace a file that is already there.
         let mut out = fs::OpenOptions::new()
             .write(true)
@@ -266,16 +327,19 @@ impl RecoveryJob {
             self.status.lock().unwrap().bytes_done += b.len() as u64;
             Ok(())
         })
-        .and_then(|_| out.flush());
-        if r.is_err() {
-            drop(out);
-            let _ = fs::remove_file(target);
-            return r;
-        }
+        .and_then(|zeros| out.flush().map(|_| zeros));
+        let zeros = match r {
+            Ok(z) => z,
+            Err(e) => {
+                drop(out);
+                let _ = fs::remove_file(target);
+                return Err(e);
+            }
+        };
         if let Some(t) = modified_time(f) {
             let _ = out.set_modified(t);
         }
-        Ok(())
+        Ok(zeros)
     }
 }
 

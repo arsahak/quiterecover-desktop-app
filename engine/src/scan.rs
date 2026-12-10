@@ -16,8 +16,9 @@ use crate::device::{OpenError, RawDevice};
 use crate::drives::{self, DriveInfo, DriveKind, FsKind};
 use crate::fsx;
 use crate::model::{Category, DataSource, Found, FoundFile, FoundVia, ScanMode, Warning};
+use crate::ranges::Ranges;
 use crate::trash;
-use crate::util::{ext_of, is_previewable, iso_from_system};
+use crate::util::{ext_of, human_bytes, is_previewable, iso_from_system};
 
 #[derive(Debug, Clone)]
 pub enum Target {
@@ -95,8 +96,10 @@ pub struct ScanStatus {
     pub eta_secs: Option<f64>,
     /// Read speed during the deep scan.
     pub bytes_per_sec: Option<f64>,
-    /// The deep scan is skipping an area the drive can't read.
-    pub skipping: bool,
+    /// The deep scan is going back over areas the drive was slow or failed to read.
+    pub retrying: bool,
+    /// Bytes the deep scan has left to read again.
+    pub retry_bytes: u64,
     pub started_at: String,
     pub warnings: Vec<Warning>,
     pub error: Option<String>,
@@ -120,7 +123,8 @@ struct Inner {
     deep_read: u64,
     deep_left: u64,
     deep_work: u64,
-    deep_skipping: bool,
+    deep_retrying: bool,
+    deep_retry_left: u64,
 }
 
 pub struct ScanJob {
@@ -134,6 +138,8 @@ pub struct ScanJob {
     inner: Mutex<Inner>,
     files: RwLock<Vec<Found>>,
     device: Mutex<Option<Arc<RawDevice>>>,
+    /// Sectors the deep scan could not read, so recovery doesn't try them again.
+    unreadable: Mutex<Arc<Ranges>>,
     paused: AtomicBool,
     cancelled: AtomicBool,
 }
@@ -170,10 +176,12 @@ impl ScanJob {
                 deep_read: 0,
                 deep_left: 0,
                 deep_work: 0,
-                deep_skipping: false,
+                deep_retrying: false,
+                deep_retry_left: 0,
             }),
             files: RwLock::new(Vec::new()),
             device: Mutex::new(None),
+            unreadable: Mutex::new(Arc::default()),
             paused: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
         });
@@ -255,8 +263,8 @@ impl ScanJob {
                 let rate = (active > 3.0 && i.deep_read > 0).then(|| i.deep_read as f64 / active);
                 let done = i.deep_work.saturating_sub(i.deep_left) as f64;
                 // Not in the first seconds (too little to go on), nor while
-                // skipping a bad area (skips speed up, so any guess is far off).
-                let eta = (running && active > 10.0 && done > 0.0 && !i.deep_skipping)
+                // retrying damaged areas (their speed can't be foreseen).
+                let eta = (running && active > 10.0 && done > 0.0 && !i.deep_retrying)
                     .then(|| i.deep_left as f64 * active / done);
                 (eta, rate)
             }
@@ -281,7 +289,8 @@ impl ScanJob {
             elapsed_secs: elapsed,
             eta_secs: eta,
             bytes_per_sec,
-            skipping: running && i.deep_skipping,
+            retrying: running && i.deep_retrying,
+            retry_bytes: i.deep_retry_left,
             started_at: iso_from_system(self.started_wall),
             warnings: i.warnings.clone(),
             error: i.error.clone(),
@@ -306,6 +315,11 @@ impl ScanJob {
 
     pub fn device(&self) -> Option<Arc<RawDevice>> {
         self.device.lock().unwrap().clone()
+    }
+
+    /// Sectors the deep scan could not read.
+    pub fn unreadable(&self) -> Arc<Ranges> {
+        self.unreadable.lock().unwrap().clone()
     }
 
     fn push(&self, mut f: Found) {
@@ -529,6 +543,21 @@ impl ScanJob {
             return;
         };
         self.set_phase(Phase::DeepScan);
+        let reported = dev.size();
+        if let Some(real) = carve::wraps_at(&dev) {
+            tracing::warn!(reported, real, "fake-capacity drive");
+            dev.limit_size(real);
+            self.warn(Warning::new(
+                "fake_capacity",
+                format!(
+                    "{} is a fake-capacity drive: it reports {}, but its memory really holds {}. Past that it only repeats its start, so the real {} was scanned. Files copied to it beyond that space were never really stored, and no software can bring them back.",
+                    d.drive.name,
+                    human_bytes(reported),
+                    human_bytes(real),
+                    human_bytes(real),
+                ),
+            ));
+        }
         let size = dev.size().max(1);
         {
             let mut i = self.inner.lock().unwrap();
@@ -544,7 +573,8 @@ impl ScanJob {
                 i.deep_read = p.read;
                 i.deep_left = p.left;
                 i.deep_work = p.work;
-                i.deep_skipping = p.skipping;
+                i.deep_retrying = p.retrying;
+                i.deep_retry_left = p.retry_left;
             }
             let done = if p.work > 0 {
                 1.0 - p.left as f64 / p.work as f64
@@ -573,27 +603,34 @@ impl ScanJob {
                 },
             });
         };
-        let mut read_error = |_: u64| {
-            self.warn(Warning::new(
-                "read_errors",
-                "Part of the drive can't be read or reads extremely slowly, so it is being skipped. The drive may be damaged.",
-            ))
-        };
-        let stats = carve::run(&mut carve::CarveCtx {
+        let mut stats = carve::run(&mut carve::CarveCtx {
             dev: &dev,
             claimed: &claimed.borrow(),
             cancelled: &cancelled,
             wait_if_paused: &|| self.wait_if_paused(),
             progress: &mut progress,
             out: &mut out,
-            read_error: &mut read_error,
         });
-        if stats.unreadable > 0 {
+        {
+            let mut i = self.inner.lock().unwrap();
+            i.deep_retrying = false;
+            i.deep_retry_left = 0;
+        }
+        *self.unreadable.lock().unwrap() = Arc::new(std::mem::take(&mut stats.bad));
+        if stats.disconnected {
+            self.replace_warning(Warning::new(
+                "disconnected",
+                format!(
+                    "{} was disconnected during the scan. The files found so far are listed. Connect it again and start a new scan to search the rest.",
+                    d.drive.name
+                ),
+            ));
+        } else if stats.unreadable > 0 {
             self.replace_warning(Warning::new(
                 "read_errors",
                 format!(
-                    "{:.1} GB of {} could not be read (it failed or was extremely slow) and was skipped. The drive may be damaged, or it may hold less than its label says, as fake-capacity USB sticks do.",
-                    stats.unreadable as f64 / 1e9,
+                    "{} of {} could not be read even after several tries: those sectors are damaged. Everything else was read. Files that include damaged sectors have a lower chance, and their damaged parts are left empty when recovered.",
+                    human_bytes(stats.unreadable),
                     d.drive.name
                 ),
             ));

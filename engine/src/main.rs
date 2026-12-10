@@ -23,6 +23,7 @@ mod dsstore;
 mod error;
 mod fsx;
 mod model;
+mod ranges;
 mod recover;
 mod scan;
 mod thumb;

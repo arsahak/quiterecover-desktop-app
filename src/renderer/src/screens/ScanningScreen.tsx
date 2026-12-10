@@ -55,16 +55,16 @@ export default function ScanningScreen({
         : `Scanning ${scan.label}…`
 
   const where = `${scan.driveId ? 'on' : 'in'} ${scan.label}`
+  const live = !(finished || paused)
   const caption =
     scan.bytesTotal > 0
-      ? `${formatBytes(scan.bytesScanned)} of ${formatBytes(scan.bytesTotal)} scanned` +
-        (finished || paused
-          ? ''
-          : scan.skipping
-            ? ' · skipping a part of the drive that can’t be read'
-            : scan.bytesPerSec
-              ? ` · ${formatBytes(scan.bytesPerSec)}/s`
-              : '')
+      ? live && scan.retrying
+        ? `Reading again the parts the drive was slow or failed to read · ${formatBytes(scan.retryBytes)} left`
+        : `${formatBytes(scan.bytesScanned)} of ${formatBytes(scan.bytesTotal)} scanned` +
+          (live && scan.bytesPerSec ? ` · ${formatBytes(scan.bytesPerSec)}/s` : '') +
+          (live && scan.retryBytes > 0
+            ? ` · ${formatBytes(scan.retryBytes)} to read again at the end`
+            : '')
       : PHASE_TEXT[scan.phase]
 
   return (

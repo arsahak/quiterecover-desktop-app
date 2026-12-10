@@ -1,7 +1,13 @@
 import { AlertTriangle, Info } from 'lucide-react'
 import type { EngineWarning } from '../types'
 
-const SERIOUS = ['full_disk_access', 'needs_admin', 'permission_denied', 'read_errors']
+const SERIOUS = [
+  'full_disk_access',
+  'needs_admin',
+  'permission_denied',
+  'fake_capacity',
+  'disconnected'
+]
 
 /** A warning from the engine, with an action button where one helps. */
 export function WarningNotice({ warning }: { warning: EngineWarning }): React.JSX.Element {

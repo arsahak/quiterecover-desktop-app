@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, FolderOpen, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FolderOpen, Info, X } from 'lucide-react'
 import type { FoundFile, RecoveryCheck, RecoveryStatus } from '../types'
 import { formatBytes, formatNumber } from '../lib/format'
 import { engine, errorMessage } from '../lib/engine'
@@ -243,6 +243,26 @@ export default function RecoverDialog({
                     {status.failed.slice(0, 5).map((f) => (
                       <li key={f.fileId}>
                         {f.name} — {f.error}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {status.damaged.length > 0 && (
+              <div className="notice notice-info failed-list">
+                <Info size={16} />
+                <div>
+                  <strong>
+                    {formatNumber(status.damaged.length)}{' '}
+                    {status.damaged.length === 1 ? 'file has' : 'files have'} damaged parts:
+                  </strong>{' '}
+                  the drive could not read some of their sectors, so those parts are left empty.
+                  They may open only partly.
+                  <ul>
+                    {status.damaged.slice(0, 5).map((f) => (
+                      <li key={f.fileId}>
+                        {f.name} — {formatBytes(f.missingBytes)} missing
                       </li>
                     ))}
                   </ul>

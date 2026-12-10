@@ -63,6 +63,8 @@ export interface EngineWarning {
     | 'quick_limited'
     | 'encrypted_drive'
     | 'read_errors'
+    | 'fake_capacity'
+    | 'disconnected'
     | string
   message: string
 }
@@ -86,8 +88,10 @@ export interface ScanStatus {
   etaSecs: number | null
   /** Read speed during the deep scan. */
   bytesPerSec: number | null
-  /** The deep scan is skipping an area the drive can't read. */
-  skipping: boolean
+  /** The deep scan is going back over areas the drive was slow or failed to read. */
+  retrying: boolean
+  /** Bytes the deep scan has left to read again. */
+  retryBytes: number
   startedAt: string
   warnings: EngineWarning[]
   error: string | null
@@ -109,5 +113,7 @@ export interface RecoveryStatus {
   bytesTotal: number
   bytesDone: number
   failed: { fileId: string; name: string; error: string }[]
+  /** Recovered, but with parts the drive could not read (left empty). */
+  damaged: { fileId: string; name: string; missingBytes: number }[]
   error: string | null
 }

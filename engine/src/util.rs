@@ -15,6 +15,20 @@ pub fn align_up(v: u64, a: u64) -> u64 {
     v.div_ceil(a) * a
 }
 
+/// `1.2 GB`, `340 MB`, `12 KB`: sizes for messages, in decimal units like Finder and Explorer.
+pub fn human_bytes(n: u64) -> String {
+    let n = n as f64;
+    if n >= 1e9 {
+        format!("{:.1} GB", n / 1e9)
+    } else if n >= 1e6 {
+        format!("{:.0} MB", n / 1e6)
+    } else if n >= 1e3 {
+        format!("{:.0} KB", n / 1e3)
+    } else {
+        format!("{n} bytes")
+    }
+}
+
 pub fn ext_of(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((base, ext)) if !base.is_empty() && ext.len() <= 8 => ext.to_ascii_lowercase(),
